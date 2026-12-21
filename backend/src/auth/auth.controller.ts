@@ -135,15 +135,16 @@ export class AuthController {
   /**
    * Stores the JWT inside an HttpOnly cookie so frontend JavaScript cannot read it
    * (protecting the token from XSS attacks).
-   * In production (cross-site Vercel <-> Render over HTTPS), uses SameSite=None + Secure.
-   * In local HTTP development, uses SameSite=Lax + Secure=false.
+   * Defaults to SameSite=Lax (first-party cookie via Vercel /api/* proxy in production
+   * and localhost in dev), avoiding third-party cookie blocking in Safari/Firefox/Brave.
    */
   private setAuthCookie(res: Response, token: string): void {
     const isProd = this.isProduction();
+    const sameSite = this.getCookieSameSite();
     res.cookie(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
-      sameSite: isProd ? 'none' : 'lax',
-      secure: isProd,
+      sameSite,
+      secure: isProd || sameSite === 'none',
       maxAge: SEVEN_DAYS_MS,
       path: '/',
     });
@@ -151,12 +152,23 @@ export class AuthController {
 
   private getCookieClearOptions() {
     const isProd = this.isProduction();
+    const sameSite = this.getCookieSameSite();
     return {
       httpOnly: true,
-      sameSite: (isProd ? 'none' : 'lax') as 'none' | 'lax',
-      secure: isProd,
+      sameSite,
+      secure: isProd || sameSite === 'none',
       path: '/',
     };
+  }
+
+  private getCookieSameSite(): 'lax' | 'strict' | 'none' {
+    const configured =
+      this.configService.get<string>('COOKIE_SAME_SITE')?.trim().toLowerCase() ||
+      'lax';
+    if (configured === 'none' || configured === 'strict') {
+      return configured;
+    }
+    return 'lax';
   }
 
   private isProduction(): boolean {

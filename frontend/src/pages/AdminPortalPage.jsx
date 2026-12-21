@@ -1020,7 +1020,7 @@ export default function AdminPortalPage() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 font-medium text-ink">
                     <Mail className="w-4 h-4 text-accent" />
-                    Email Service (SMTP)
+                    Email Service ({health?.email?.provider === 'brevo' ? 'Brevo HTTPS API' : 'SMTP'})
                   </div>
                   <StatusBadge
                     status={

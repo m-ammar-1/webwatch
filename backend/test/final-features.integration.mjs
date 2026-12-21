@@ -396,6 +396,70 @@ async function runTests() {
     assert.equal(healthOverdue.body.overallStatus, 'DEGRADED');
     console.log('PASS FINAL-5: System Health real DB/SMTP/Scheduler heartbeat & overdue/sleep detection verified');
 
+    // 6. Verify Brevo HTTPS API email provider works over HTTP/HTTPS without SMTP ports
+    const brevoReceived = [];
+    const mockBrevo = http.createServer((req, res) => {
+      if (req.method === 'GET' && req.url === '/v3/account') {
+        assert.equal(req.headers['api-key'], 'test-brevo-key');
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ email: 'sender@webwatch.dev' }));
+        return;
+      }
+      if (req.method === 'POST' && req.url === '/v3/smtp/email') {
+        let body = '';
+        req.on('data', (c) => (body += c));
+        req.on('end', () => {
+          assert.equal(req.headers['api-key'], 'test-brevo-key');
+          brevoReceived.push(JSON.parse(body));
+          res.writeHead(201, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ messageId: '<mock-brevo-1>' }));
+        });
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise((r) => mockBrevo.listen(0, '127.0.0.1', r));
+    const brevoPort = mockBrevo.address().port;
+    const brevoBackendPort = 3106;
+    const brevoEmail = 'test.final.brevo@webwatch.dev';
+    const brevoServer = spawn('node', ['dist/main'], {
+      cwd: BACKEND_DIR,
+      env: {
+        ...process.env,
+        PORT: String(brevoBackendPort),
+        EMAIL_PROVIDER: 'brevo',
+        BREVO_API_KEY: 'test-brevo-key',
+        EMAIL_FROM_EMAIL: 'sender@webwatch.dev',
+        EMAIL_FROM_NAME: 'WebWatch',
+        BREVO_API_BASE_URL: `http://127.0.0.1:${brevoPort}/v3`,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    try {
+      await runDbQuery('DELETE FROM users WHERE email = $1', [brevoEmail]);
+      await waitForServer(`http://127.0.0.1:${brevoBackendPort}`);
+      const regBrevo = await fetch(`http://127.0.0.1:${brevoBackendPort}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Brevo HTTPS User',
+          email: brevoEmail,
+          password: PASS_1,
+          confirmPassword: PASS_1,
+        }),
+      });
+      assert.equal(regBrevo.status, 201);
+      assert.equal(brevoReceived.length, 1);
+      assert.equal(brevoReceived[0].to[0].email, brevoEmail);
+      assert.ok(brevoReceived[0].htmlContent.includes('WEBWATCH'));
+      console.log('PASS FINAL-6: Brevo HTTPS API delivery verified over port 443-style REST endpoint');
+    } finally {
+      brevoServer.kill();
+      await new Promise((r) => mockBrevo.close(r));
+      await runDbQuery('DELETE FROM users WHERE email = $1', [brevoEmail]).catch(() => {});
+    }
+
     console.log('ALL_FINAL_FEATURE_TESTS_PASSED');
   } finally {
     server.kill();

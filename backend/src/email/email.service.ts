@@ -6,10 +6,12 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import axios from 'axios';
 import * as nodemailer from 'nodemailer';
 import { SystemHeartbeat } from '../monitoring/entities/system-heartbeat.entity';
 
 export const EMAIL_HEARTBEAT_KEY = 'email_service';
+const DEFAULT_BREVO_API_BASE = 'https://api.brevo.com/v3';
 
 export interface SendOtpEmailParams {
   to: string;
@@ -52,10 +54,13 @@ export class EmailService {
   ) {}
 
   /**
-   * Verifies SMTP configuration and actual server connectivity via transporter.verify()
-   * without sending any test email. Cached for 30 seconds to avoid unnecessary SMTP handshakes.
+   * Verifies active email provider configuration and actual connectivity:
+   * - provider='brevo': HTTPS GET /v3/account with api-key header
+   * - provider='smtp' (default): Nodemailer transporter.verify()
+   * Never sends test emails. Cached for 30 seconds.
    */
   async checkHealth(forceRefresh = false): Promise<{
+    provider: 'smtp' | 'brevo';
     configured: boolean;
     status: 'OPERATIONAL' | 'UNCONFIGURED' | 'UNAVAILABLE';
     responseTimeMs: number | null;
@@ -63,6 +68,7 @@ export class EmailService {
     lastSuccessAt: string | null;
     lastError: string | null;
   }> {
+    const provider = this.getProvider();
     const heartbeat = await this.heartbeatRepository
       .findOne({ where: { serviceKey: EMAIL_HEARTBEAT_KEY } })
       .catch(() => null);
@@ -74,6 +80,7 @@ export class EmailService {
       now - this.lastVerifyCache.checkedAt.getTime() < 30_000
     ) {
       return {
+        provider,
         configured: this.lastVerifyCache.configured,
         status: this.lastVerifyCache.status,
         responseTimeMs: this.lastVerifyCache.responseTimeMs,
@@ -83,6 +90,10 @@ export class EmailService {
           : null,
         lastError: this.lastVerifyCache.error || heartbeat?.lastError || null,
       };
+    }
+
+    if (provider === 'brevo') {
+      return this.checkBrevoHealth(heartbeat);
     }
 
     const rawConfig = this.readSmtpConfig();
@@ -97,6 +108,7 @@ export class EmailService {
       };
       this.lastVerifyCache = result;
       return {
+        provider,
         configured: false,
         status: 'UNCONFIGURED',
         responseTimeMs: null,
@@ -131,6 +143,7 @@ export class EmailService {
       };
       this.lastVerifyCache = result;
       return {
+        provider,
         configured: true,
         status: 'OPERATIONAL',
         responseTimeMs,
@@ -153,6 +166,7 @@ export class EmailService {
       };
       this.lastVerifyCache = result;
       return {
+        provider,
         configured: true,
         status: 'UNAVAILABLE',
         responseTimeMs,
@@ -164,6 +178,95 @@ export class EmailService {
       };
     } finally {
       transporter.close();
+    }
+  }
+
+  private async checkBrevoHealth(heartbeat: SystemHeartbeat | null): Promise<{
+    provider: 'brevo';
+    configured: boolean;
+    status: 'OPERATIONAL' | 'UNCONFIGURED' | 'UNAVAILABLE';
+    responseTimeMs: number | null;
+    checkedAt: string;
+    lastSuccessAt: string | null;
+    lastError: string | null;
+  }> {
+    const brevo = this.readBrevoConfig();
+    if (!brevo) {
+      const result = {
+        checkedAt: new Date(),
+        configured: false,
+        status: 'UNCONFIGURED' as const,
+        error:
+          'Brevo HTTPS API is not configured. Set BREVO_API_KEY and EMAIL_FROM_EMAIL (or SMTP_FROM).',
+        responseTimeMs: null,
+      };
+      this.lastVerifyCache = result;
+      return {
+        provider: 'brevo',
+        configured: false,
+        status: 'UNCONFIGURED',
+        responseTimeMs: null,
+        checkedAt: result.checkedAt.toISOString(),
+        lastSuccessAt: heartbeat?.lastSuccessAt
+          ? heartbeat.lastSuccessAt.toISOString()
+          : null,
+        lastError: result.error,
+      };
+    }
+
+    const start = Date.now();
+    try {
+      await axios.get(`${brevo.apiBase}/account`, {
+        headers: {
+          'api-key': brevo.apiKey,
+          Accept: 'application/json',
+        },
+        timeout: 6_000,
+      });
+      const responseTimeMs = Date.now() - start;
+      const result = {
+        checkedAt: new Date(),
+        configured: true,
+        status: 'OPERATIONAL' as const,
+        error: null,
+        responseTimeMs,
+      };
+      this.lastVerifyCache = result;
+      return {
+        provider: 'brevo',
+        configured: true,
+        status: 'OPERATIONAL',
+        responseTimeMs,
+        checkedAt: result.checkedAt.toISOString(),
+        lastSuccessAt: heartbeat?.lastSuccessAt
+          ? heartbeat.lastSuccessAt.toISOString()
+          : null,
+        lastError: heartbeat?.lastError || null,
+      };
+    } catch (err: any) {
+      const responseTimeMs = Date.now() - start;
+      const safeMsg =
+        err?.response?.data?.message ||
+        (err instanceof Error ? err.message : 'Brevo API connectivity failed');
+      const result = {
+        checkedAt: new Date(),
+        configured: true,
+        status: 'UNAVAILABLE' as const,
+        error: safeMsg,
+        responseTimeMs,
+      };
+      this.lastVerifyCache = result;
+      return {
+        provider: 'brevo',
+        configured: true,
+        status: 'UNAVAILABLE',
+        responseTimeMs,
+        checkedAt: result.checkedAt.toISOString(),
+        lastSuccessAt: heartbeat?.lastSuccessAt
+          ? heartbeat.lastSuccessAt.toISOString()
+          : null,
+        lastError: safeMsg,
+      };
     }
   }
 
@@ -216,6 +319,11 @@ export class EmailService {
     text: string;
     html: string;
   }): Promise<void> {
+    if (this.getProvider() === 'brevo') {
+      await this.sendViaBrevoApi(options);
+      return;
+    }
+
     const config = this.getValidatedSmtpConfig();
 
     const transporter = nodemailer.createTransport({
@@ -253,6 +361,99 @@ export class EmailService {
     } finally {
       transporter.close();
     }
+  }
+
+  private async sendViaBrevoApi(options: {
+    to: string;
+    subject: string;
+    text: string;
+    html: string;
+  }): Promise<void> {
+    const brevo = this.readBrevoConfig();
+    if (!brevo) {
+      this.logger.warn(
+        'Brevo HTTPS email API is not configured. Set BREVO_API_KEY and EMAIL_FROM_EMAIL (or SMTP_FROM).',
+      );
+      throw new ServiceUnavailableException(
+        'Email delivery service is not configured. Please configure BREVO_API_KEY and sender email.',
+      );
+    }
+
+    try {
+      await axios.post(
+        `${brevo.apiBase}/smtp/email`,
+        {
+          sender: { name: brevo.fromName, email: brevo.fromEmail },
+          to: [{ email: options.to }],
+          subject: options.subject,
+          htmlContent: options.html,
+          textContent: options.text,
+        },
+        {
+          headers: {
+            'api-key': brevo.apiKey,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          timeout: 10_000,
+        },
+      );
+      await this.recordDeliveryHeartbeat(true, null);
+    } catch (error: any) {
+      const safeErrorMessage =
+        error?.response?.data?.message ||
+        (error instanceof Error ? error.message : 'Unknown Brevo API error');
+      this.logger.error(`Failed to send email via Brevo HTTPS API: ${safeErrorMessage}`);
+      await this.recordDeliveryHeartbeat(false, safeErrorMessage);
+      throw new ServiceUnavailableException(
+        'Unable to send email right now. Please check email provider configuration or try again later.',
+      );
+    }
+  }
+
+  private getProvider(): 'smtp' | 'brevo' {
+    const raw =
+      this.configService.get<string>('EMAIL_PROVIDER')?.trim().toLowerCase() ||
+      'smtp';
+    return raw === 'brevo' ? 'brevo' : 'smtp';
+  }
+
+  private readBrevoConfig(): {
+    apiKey: string;
+    fromEmail: string;
+    fromName: string;
+    apiBase: string;
+  } | null {
+    const apiKey = this.configService.get<string>('BREVO_API_KEY')?.trim() || '';
+    const explicitEmail =
+      this.configService.get<string>('EMAIL_FROM_EMAIL')?.trim() || '';
+    const explicitName =
+      this.configService.get<string>('EMAIL_FROM_NAME')?.trim() || '';
+    const smtpFrom = this.configService.get<string>('SMTP_FROM')?.trim() || '';
+
+    let fromEmail = explicitEmail;
+    let fromName = explicitName || 'WebWatch';
+
+    if (!fromEmail && smtpFrom) {
+      const match = smtpFrom.match(/^(.*?)\s*<([^>]+)>$/);
+      if (match) {
+        fromName = match[1].replace(/^"|"$/g, '').trim() || 'WebWatch';
+        fromEmail = match[2].trim();
+      } else {
+        fromEmail = smtpFrom;
+      }
+    }
+
+    if (!apiKey || !fromEmail) {
+      return null;
+    }
+
+    const apiBase = (
+      this.configService.get<string>('BREVO_API_BASE_URL')?.trim() ||
+      DEFAULT_BREVO_API_BASE
+    ).replace(/\/+$/, '');
+
+    return { apiKey, fromEmail, fromName, apiBase };
   }
 
   private async recordDeliveryHeartbeat(
