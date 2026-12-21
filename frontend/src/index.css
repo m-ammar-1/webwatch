@@ -1,0 +1,294 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --syb-ink: #111111;
+    --syb-ink-soft: #686868;
+    --syb-paper: #f5f5f5;
+    --syb-white: #ffffff;
+    --syb-void: #141414;
+    --syb-graphite: #6a6a6a;
+    --syb-orange: #fe4701;
+    --syb-orange-deep: #db3e00;
+    --syb-live: #4ade80;
+    --syb-red: #e91923;
+    --syb-field: #f3f2f2;
+    --syb-rule: rgba(0, 0, 0, 0.12);
+    --syb-rule-dark: rgba(255, 255, 255, 0.16);
+  }
+
+  html {
+    scroll-behavior: smooth;
+    background-color: #f5f5f5;
+    color: #111111;
+    font-variant-numeric: proportional-nums lining-nums;
+  }
+
+  body {
+    font-family: 'DM Sans', 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    background-color: #f5f5f5;
+    color: #111111;
+    overflow-x: hidden;
+  }
+
+  .font-heading {
+    font-family: 'DM Sans', 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-weight: 500;
+    letter-spacing: -0.05em;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Signature Sybiosme halftone dot-lattice surfaces */
+.dot-surface {
+  background-color: #f5f5f5;
+  background-image: radial-gradient(rgba(17, 17, 17, 0.1) 1px, transparent 1px);
+  background-size: 11px 11px;
+}
+
+.halftone-hero-surface {
+  background: radial-gradient(circle at 46% 42%, #828282 0%, #686868 44%, #4a4a4a 100%);
+  position: relative;
+}
+
+.halftone-hero-surface::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px);
+  background-size: 10px 10px;
+  pointer-events: none;
+}
+
+.halftone-void-surface {
+  background-color: #141414;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.11) 1px, transparent 1px);
+  background-size: 10px 10px;
+}
+
+.halftone-paper-surface {
+  background-color: #f5f5f5;
+  background-image: radial-gradient(rgba(0, 0, 0, 0.085) 1px, transparent 1px);
+  background-size: 10px 10px;
+}
+
+/* Plan / Capability Halftone Mesh Tiles */
+.syb-tile-graphite {
+  background: radial-gradient(circle at 22% 18%, #888888 0%, #666666 48%, #484848 100%);
+  position: relative;
+}
+
+.syb-tile-orange {
+  background: radial-gradient(circle at 22% 18%, #ff8c57 0%, #fe4701 52%, #db3e00 100%);
+  position: relative;
+}
+
+.syb-tile-void {
+  background: radial-gradient(circle at 24% 18%, #3c3c3c 0%, #1e1e1e 56%, #0c0c0c 100%);
+  position: relative;
+}
+
+.syb-tile-dots::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1px);
+  background-size: 9px 9px;
+  pointer-events: none;
+}
+
+/* Signature Sybiosme hero sheen on secondary muted phrase */
+@keyframes sybSheen {
+  0% {
+    background-position: 140% 50%;
+  }
+  100% {
+    background-position: -40% 50%;
+  }
+}
+
+.syb-sheen-text {
+  background-image: linear-gradient(105deg, #c6c6c6 30%, #ffffff 50%, #c6c6c6 70%);
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sybSheen 4.2s linear infinite;
+}
+
+/* Signature Sybiosme Action Pill Button (expanding circular arrow disc on hover) */
+.syb-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 48px;
+  padding: 2px 22px 2px 2px;
+  border-radius: 9999px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  transition: transform 0.14s ease, border-color 0.22s ease;
+  user-select: none;
+  cursor: pointer;
+}
+
+.syb-pill:active {
+  transform: scale(0.97);
+}
+
+.syb-pill-disc {
+  position: absolute;
+  inset: 2px;
+  border-radius: 9999px;
+  clip-path: inset(0 calc(100% - 44px) 0 0 round 9999px);
+  transition: clip-path 0.3s cubic-bezier(0.2, 1, 0.25, 1);
+  pointer-events: none;
+}
+
+.syb-pill:hover .syb-pill-disc,
+.syb-pill:focus-visible .syb-pill-disc {
+  clip-path: inset(0 0 0 0 round 9999px);
+}
+
+.syb-pill-arrow {
+  position: relative;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.3s cubic-bezier(0.2, 1, 0.25, 1);
+}
+
+.syb-pill:hover .syb-pill-arrow {
+  transform: translateX(6px);
+}
+
+.syb-pill-label {
+  position: relative;
+  z-index: 2;
+  padding-left: 12px;
+  transition: color 0.24s ease;
+}
+
+/* Primary Orange Pill */
+.syb-pill-orange {
+  background-color: #fe4701;
+  color: #ffffff;
+}
+
+.syb-pill-orange .syb-pill-disc {
+  background-color: #ffffff;
+}
+
+.syb-pill-orange .syb-pill-arrow {
+  color: #fe4701;
+}
+
+.syb-pill-orange:hover .syb-pill-label,
+.syb-pill-orange:focus-visible .syb-pill-label {
+  color: #111111;
+}
+
+/* Dark Surface Translucent Pill */
+.syb-pill-dark-outline {
+  background-color: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+}
+
+.syb-pill-dark-outline .syb-pill-disc {
+  background-color: #ffffff;
+}
+
+.syb-pill-dark-outline .syb-pill-arrow {
+  color: #111111;
+}
+
+.syb-pill-dark-outline:hover .syb-pill-label,
+.syb-pill-dark-outline:focus-visible .syb-pill-label {
+  color: #111111;
+}
+
+/* Light Paper Outline Pill */
+.syb-pill-light-outline {
+  background-color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+  color: #111111;
+}
+
+.syb-pill-light-outline .syb-pill-disc {
+  background-color: #111111;
+}
+
+.syb-pill-light-outline .syb-pill-arrow {
+  color: #ffffff;
+}
+
+.syb-pill-light-outline:hover .syb-pill-label,
+.syb-pill-light-outline:focus-visible .syb-pill-label {
+  color: #ffffff;
+}
+
+/* Signature Sybiosme 60x32 Toggle Switch */
+.syb-switch {
+  width: 60px;
+  height: 32px;
+  border-radius: 9999px;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  transition: background-color 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+  cursor: pointer;
+}
+
+.syb-switch-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Sybiosme Squircle White Panel */
+.syb-panel {
+  background-color: #ffffff;
+  border-radius: 28px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+/* Sybiosme Rounded Field Input Well */
+.syb-input {
+  width: 100%;
+  border-radius: 16px;
+  background-color: #f3f2f2;
+  border: 1px solid transparent;
+  color: #111111;
+  transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.syb-input:focus {
+  outline: none;
+  background-color: #ffffff;
+  border-color: #fe4701;
+  box-shadow: 0 0 0 2px rgba(254, 71, 1, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .syb-sheen-text {
+    animation: none;
+    color: #c6c6c6;
+    background: none;
+  }
+}
