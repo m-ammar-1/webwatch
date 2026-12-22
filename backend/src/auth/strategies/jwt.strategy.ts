@@ -10,6 +10,7 @@ export const AUTH_COOKIE_NAME = 'webwatch_token';
 interface JwtPayload {
   sub: string;
   email: string;
+  role?: string;
   tokenVersion?: number;
 }
 

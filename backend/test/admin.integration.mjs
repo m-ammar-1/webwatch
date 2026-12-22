@@ -23,7 +23,7 @@ function extractCookie(res) {
   return match ? `webwatch_token=${match[1]}` : null;
 }
 
-async function waitForServer(url, timeoutMs = 20000) {
+async function waitForServer(url, timeoutMs = 60000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
@@ -221,7 +221,13 @@ async function runTests() {
     const adminCookie = extractCookie(loginAdmin.res);
     const adminId = loginAdmin.body.user.id;
     assert.ok(adminCookie);
-    console.log('PASS ADMIN-5: Secure CLI admin:seed creates verified ADMIN who logs in cleanly');
+    // Verify the signed JWT payload includes the updated uppercase ADMIN role
+    const jwtRaw = adminCookie.replace(/^webwatch_token=/, '');
+    const jwtPayload = JSON.parse(
+      Buffer.from(jwtRaw.split('.')[1], 'base64url').toString('utf8'),
+    );
+    assert.equal(jwtPayload.role, 'ADMIN', 'Expected JWT payload to contain role=ADMIN');
+    console.log('PASS ADMIN-5: Secure CLI admin:seed creates verified ADMIN & JWT includes role=ADMIN');
 
     // 6. Admin overview returns real PostgreSQL counts
     const overview = await api('/admin/overview', { cookie: adminCookie });

@@ -530,6 +530,7 @@ export class AuthService {
     return this.jwtService.signAsync({
       sub: user.id,
       email: user.email,
+      role: user.role,
       tokenVersion,
     });
   }
