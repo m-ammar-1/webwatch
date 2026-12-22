@@ -32,7 +32,7 @@ function extractCookie(res) {
   return { raw: setCookie, pair: match ? `webwatch_token=${match[1]}` : '' };
 }
 
-async function waitForServer(url, timeoutMs = 20000) {
+async function waitForServer(url, timeoutMs = 60000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
@@ -443,6 +443,46 @@ async function runTests() {
     }
     assert.equal(gotRateLimited, true, 'Expected ThrottlerGuard 429 on /auth/resend-otp burst');
     console.log('PASS OTP-16: ThrottlerGuard rate limiting triggers 429 on rapid OTP bursts');
+
+    // 17. Production cookie attributes: HttpOnly, Secure, SameSite=None, Path=/ on login AND logout
+    const prodPort = 3107;
+    const prodUrl = `http://127.0.0.1:${prodPort}`;
+    const prodServer = spawn('node', ['dist/main'], {
+      cwd: BACKEND_DIR,
+      env: {
+        ...process.env,
+        PORT: String(prodPort),
+        NODE_ENV: 'production',
+        COOKIE_SAME_SITE: '',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    try {
+      await waitForServer(prodUrl);
+      const prodLogin = await postJson(prodUrl, '/auth/login', {
+        email: TEST_EMAILS[0],
+        password: 'Password123!',
+      });
+      assert.equal(prodLogin.status, 200);
+      const loginSetCookie = (prodLogin.res.headers.get('set-cookie') || '').toLowerCase();
+      assert.ok(loginSetCookie.includes('webwatch_token='), 'Expected webwatch_token cookie');
+      assert.ok(loginSetCookie.includes('httponly'), 'Expected HttpOnly in production');
+      assert.ok(loginSetCookie.includes('secure'), 'Expected Secure in production');
+      assert.ok(loginSetCookie.includes('samesite=none'), 'Expected SameSite=None in production');
+      assert.ok(loginSetCookie.includes('path=/'), 'Expected Path=/ in production');
+
+      const prodLogout = await postJson(prodUrl, '/auth/logout', {});
+      assert.equal(prodLogout.status, 200);
+      const logoutSetCookie = (prodLogout.res.headers.get('set-cookie') || '').toLowerCase();
+      assert.ok(logoutSetCookie.includes('webwatch_token=;'), 'Expected cleared webwatch_token');
+      assert.ok(logoutSetCookie.includes('httponly'), 'Expected HttpOnly on logout clear');
+      assert.ok(logoutSetCookie.includes('secure'), 'Expected Secure on logout clear');
+      assert.ok(logoutSetCookie.includes('samesite=none'), 'Expected SameSite=None on logout clear');
+      assert.ok(logoutSetCookie.includes('path=/'), 'Expected Path=/ on logout clear');
+      console.log('PASS OTP-17: Production login & logout cookies emit HttpOnly; Secure; SameSite=None; Path=/');
+    } finally {
+      prodServer.kill();
+    }
 
     console.log('ALL_AUTH_AND_OTP_TESTS_PASSED');
   } finally {

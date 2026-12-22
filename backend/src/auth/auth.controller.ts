@@ -135,43 +135,53 @@ export class AuthController {
   /**
    * Stores the JWT inside an HttpOnly cookie so frontend JavaScript cannot read it
    * (protecting the token from XSS attacks).
-   * Defaults to SameSite=Lax (first-party cookie via Vercel /api/* proxy in production
-   * and localhost in dev), avoiding third-party cookie blocking in Safari/Firefox/Brave.
+   * - Production (HTTPS cross-domain, e.g. Railway frontend <-> Railway backend):
+   *   httpOnly: true, secure: true, sameSite: 'none', path: '/'
+   * - Local development (http://localhost):
+   *   httpOnly: true, secure: false, sameSite: 'lax', path: '/'
    */
   private setAuthCookie(res: Response, token: string): void {
-    const isProd = this.isProduction();
-    const sameSite = this.getCookieSameSite();
     res.cookie(AUTH_COOKIE_NAME, token, {
-      httpOnly: true,
-      sameSite,
-      secure: isProd || sameSite === 'none',
+      ...this.getBaseCookieOptions(),
       maxAge: SEVEN_DAYS_MS,
-      path: '/',
     });
   }
 
   private getCookieClearOptions() {
+    return this.getBaseCookieOptions();
+  }
+
+  private getBaseCookieOptions(): {
+    httpOnly: true;
+    secure: boolean;
+    sameSite: 'lax' | 'strict' | 'none';
+    path: '/';
+  } {
     const isProd = this.isProduction();
-    const sameSite = this.getCookieSameSite();
+    const sameSite = this.getCookieSameSite(isProd);
     return {
       httpOnly: true,
-      sameSite,
       secure: isProd || sameSite === 'none',
+      sameSite,
       path: '/',
     };
   }
 
-  private getCookieSameSite(): 'lax' | 'strict' | 'none' {
-    const configured =
-      this.configService.get<string>('COOKIE_SAME_SITE')?.trim().toLowerCase() ||
-      'lax';
-    if (configured === 'none' || configured === 'strict') {
+  private getCookieSameSite(isProd: boolean): 'lax' | 'strict' | 'none' {
+    const configured = this.configService
+      .get<string>('COOKIE_SAME_SITE')
+      ?.trim()
+      .toLowerCase();
+    if (configured === 'none' || configured === 'strict' || configured === 'lax') {
       return configured;
     }
-    return 'lax';
+    return isProd ? 'none' : 'lax';
   }
 
   private isProduction(): boolean {
-    return this.configService.get<string>('NODE_ENV') === 'production';
+    return (
+      this.configService.get<string>('NODE_ENV') === 'production' ||
+      Boolean(this.configService.get<string>('RAILWAY_ENVIRONMENT'))
+    );
   }
 }
